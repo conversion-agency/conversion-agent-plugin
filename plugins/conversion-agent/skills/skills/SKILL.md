@@ -19,12 +19,19 @@ Liste em prosa de consultor as skills agrupadas por propósito. Use a tabela aba
 ### Conteúdo editorial (skills de geração)
 
 - `/briefing` — análise SERP + skyscraper plan + pesquisa de fontes.
+- `/briefing-aura` — briefing SEO+GEO v2 do time AURA, com pacote Search Hub, dossiê e revisão VSPO.
 - `/redator` — gera artigo a partir do briefing.
 - `/otimizar-pagina` — otimiza uma página de blog existente com gates retomáveis e pacote final.
 - `/factcheck` — gera ledger de claims + dossiê factual.
 - `/revisor` — revisa quality gates inline.
 - `/editor-coesao` — coesão final em pt-BR.
 - `/cluster` — pilar + satélites.
+
+### Fluxos de atributos e provas AURA
+
+- `/monitor-aura` — transcrição fiel de prints/guias para TSV do Monitor.
+- `/banco-de-provas-aura` — cruza atributos com evidências oficiais sem inferência.
+- `/cofre-de-provas-aura` — consolida provas em Markdown auditável.
 
 ### Memória (brain)
 

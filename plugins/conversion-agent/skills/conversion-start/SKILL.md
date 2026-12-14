@@ -15,6 +15,12 @@ Esta skill é o **atalho de entrada** do Conversion Agent. Ao ser invocada, voc�
 
 ## Roteamento direto para otimização on-page
 
+Se o pedido mencionar explicitamente o time **AURA**, planejamento de conteúdo
+Aura, briefing SEO+GEO, pacote Search Hub para pauta ou dossiê de análise,
+invoque diretamente `/conversion-agent:briefing-aura` e pare. O fluxo
+`/conversion-agent:briefing` continua sendo o caminho do time de produção de
+conteúdo.
+
 Se o pedido for uma “pré-análise de página e termo”, “checagem de
 canibalização” ou validação de keyword e URL no histórico, invoque diretamente
 `/conversion-agent:pre-analise-pagina-termo` e pare. Essa consulta é
