@@ -97694,10 +97694,16 @@ var SEARCHHUB_ONLY_TOOL_NAMES = /* @__PURE__ */ new Set([
   "pre_analyze_page_term",
   "pull_quickwins"
 ]);
+var AURA_SEARCHHUB_ONLY_TOOL_NAMES = /* @__PURE__ */ new Set([
+  "aura_searchhub_pull_package",
+  "aura_searchhub_pre_analyze",
+  "aura_project_save_batch"
+]);
 function isToolEnabled(name, mode) {
   if (LEGACY_PROJECT_TOOL_NAMES.has(name)) return true;
   if (SEARCHHUB_PROJECT_TOOL_NAMES.has(name)) return mode !== "legacy";
   if (SEARCHHUB_ONLY_TOOL_NAMES.has(name)) return mode !== "legacy";
+  if (AURA_SEARCHHUB_ONLY_TOOL_NAMES.has(name)) return mode !== "legacy";
   return true;
 }
 function resolveToolName(name, mode) {
@@ -97706,9 +97712,6 @@ function resolveToolName(name, mode) {
   }
   return name;
 }
-
-// src/tools/auth.ts
-import { randomBytes } from "crypto";
 
 // src/lib/keychain.ts
 import { mkdir as mkdir2, readFile as readFile2, rename as rename2, writeFile as writeFile2, chmod } from "fs/promises";
@@ -97824,167 +97827,6 @@ async function getToken() {
     );
   }
   return { email: first.account, token: first.password, source: "keychain" };
-}
-
-// src/tools/auth.ts
-var AUTH_STATUS_INPUT_SCHEMA = {
-  type: "object",
-  properties: {},
-  additionalProperties: false
-};
-var AUTH_LOGIN_START_INPUT_SCHEMA = {
-  type: "object",
-  properties: {
-    email: { type: "string", minLength: 3 },
-    callback_url: {
-      type: "string",
-      description: "Optional callback URL. Defaults to the Conversion Agent web callback; localhost is only for legacy CLI flows."
-    }
-  },
-  required: ["email"],
-  additionalProperties: false
-};
-var AUTH_LOGIN_POLL_INPUT_SCHEMA = {
-  type: "object",
-  properties: {
-    email: { type: "string", minLength: 3 },
-    state: { type: "string", minLength: 8 }
-  },
-  required: ["email", "state"],
-  additionalProperties: false
-};
-async function runAuthStatus(_input) {
-  const cred = await getToken();
-  return {
-    ok: true,
-    authenticated: cred !== null,
-    email: cred?.email ?? null,
-    source: cred?.source ?? null,
-    ...cred?.expiresAt ? { expires_at: cred.expiresAt } : {}
-  };
-}
-async function runAuthLoginStart(input) {
-  if (!input || typeof input.email !== "string") {
-    return { ok: false, error: "bad_input", hint: "Field 'email' is required." };
-  }
-  const state = randomBytes(18).toString("base64url");
-  try {
-    const callbackUrl = input.callback_url ?? defaultWebCallbackUrl();
-    const res = await fetch(`${BACKEND_URL}/api/auth/magic-link`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json",
-        ...backendProtectionHeaders()
-      },
-      body: JSON.stringify({
-        email: input.email,
-        callback_url: callbackUrl,
-        state
-      })
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: "backend_error",
-        hint: body.hint ?? body.error ?? `HTTP ${res.status}`
-      };
-    }
-    return {
-      ok: true,
-      email: input.email.trim().toLowerCase(),
-      state,
-      expires_in: body.expires_in ?? 600
-    };
-  } catch (err2) {
-    return {
-      ok: false,
-      error: "network_error",
-      hint: err2 instanceof Error ? err2.message : String(err2)
-    };
-  }
-}
-function defaultWebCallbackUrl() {
-  const url2 = new URL(`${BACKEND_URL}/auth/callback`);
-  url2.searchParams.set("source", "claude-plugin");
-  return url2.toString();
-}
-async function runAuthLoginPoll(input) {
-  if (!input || typeof input.email !== "string" || typeof input.state !== "string") {
-    return {
-      ok: false,
-      error: "bad_input",
-      hint: "Fields 'email' and 'state' are required."
-    };
-  }
-  try {
-    const res = await fetch(`${BACKEND_URL}/api/auth/poll`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json",
-        ...backendProtectionHeaders()
-      },
-      body: JSON.stringify({ email: input.email, state: input.state })
-    });
-    if (res.status === 202) {
-      return { ok: true, pending: true, authenticated: false };
-    }
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.access_token || !body.email) {
-      return {
-        ok: false,
-        error: "backend_error",
-        hint: body.hint ?? body.error ?? `HTTP ${res.status}`
-      };
-    }
-    await savePluginAuth({
-      email: body.email,
-      token: body.access_token,
-      expiresAt: body.expires_at
-    });
-    return {
-      ok: true,
-      pending: false,
-      authenticated: true,
-      email: body.email,
-      expires_at: body.expires_at
-    };
-  } catch (err2) {
-    return {
-      ok: false,
-      error: "network_error",
-      hint: err2 instanceof Error ? err2.message : String(err2)
-    };
-  }
-}
-
-// src/tools/get-active-project.ts
-var GET_ACTIVE_PROJECT_INPUT_SCHEMA = {
-  type: "object",
-  properties: {},
-  additionalProperties: false
-};
-async function runGetActiveProject(_input, cwd = process.cwd(), hubFile = HUB_FILE) {
-  const hubRoot = await findHubRoot(cwd, hubFile);
-  if (!hubRoot) {
-    return { ok: true, active: null, hub_root: null };
-  }
-  const active = await getActiveProject(hubRoot, hubFile);
-  if (!active) {
-    return { ok: true, active: null, hub_root: hubRoot };
-  }
-  return {
-    ok: true,
-    active: {
-      ws_slug: active.ws_slug,
-      proj_slug: active.proj_slug,
-      ws_id: active.ws_id,
-      proj_id: active.proj_id
-    },
-    hub_root: hubRoot
-  };
 }
 
 // src/lib/api.ts
@@ -98141,235 +97983,6 @@ async function authenticatedJsonAt(backendUrl, path, opts) {
   }
 }
 
-// src/lib/project-scope.ts
-async function resolveProjectScope(input, cwd = process.cwd(), hubFile = HUB_FILE, materializeTool2 = "materialize_project") {
-  if (!input || typeof input !== "object") {
-    return {
-      ok: false,
-      error: "bad_input",
-      hint: "Input deve ser um objeto com campos 'ws_slug' e 'proj_slug'."
-    };
-  }
-  const ws = input.ws_slug;
-  const proj = input.proj_slug;
-  if (typeof ws !== "string" || ws.length === 0) {
-    return {
-      ok: false,
-      error: "bad_input",
-      hint: "Campo 'ws_slug' (string) \xE9 obrigat\xF3rio."
-    };
-  }
-  if (typeof proj !== "string" || proj.length === 0) {
-    return {
-      ok: false,
-      error: "bad_input",
-      hint: "Campo 'proj_slug' (string) \xE9 obrigat\xF3rio."
-    };
-  }
-  const hubRoot = await findHubRoot(cwd, hubFile);
-  if (!hubRoot) {
-    return {
-      ok: false,
-      error: "not_in_hub",
-      hint: `N\xE3o encontrei ${hubFile}. Certifique-se de abrir o Claude Code dentro de um hub (pasta materializada com a ferramenta \`${materializeTool2}\`).`
-    };
-  }
-  const resolved = await resolveProjectFromHub(hubRoot, ws, proj, hubFile);
-  if (!resolved) {
-    return {
-      ok: false,
-      error: "project_not_in_hub",
-      hint: `Project '${ws}/${proj}' n\xE3o est\xE1 neste hub. Use a ferramenta \`${materializeTool2}\` primeiro.`
-    };
-  }
-  return {
-    ok: true,
-    ws_slug: ws,
-    proj_slug: proj,
-    ws_id: resolved.ws_id,
-    proj_id: resolved.proj_id,
-    project_root: resolved.absolute_path,
-    hub_root: hubRoot
-  };
-}
-var PROJECT_SCOPE_SCHEMA_FRAGMENT = {
-  ws_slug: {
-    type: "string",
-    description: "Workspace slug do project-ativo (ex: 'acme'). O orquestrador passa explicitamente \u2014 nunca infira.",
-    minLength: 1
-  },
-  proj_slug: {
-    type: "string",
-    description: "Project slug do project-ativo (ex: 'site-institucional'). O orquestrador passa explicitamente \u2014 nunca infira.",
-    minLength: 1
-  }
-};
-
-// src/tools/get-backlinks.ts
-var SLUG_REGEX = /^[a-z0-9][a-z0-9-]*$/u;
-var GET_BACKLINKS_INPUT_SCHEMA = {
-  type: "object",
-  properties: {
-    ...PROJECT_SCOPE_SCHEMA_FRAGMENT,
-    slug: {
-      type: "string",
-      description: "Slug of the target content item (e.g. 'cluster-seo-local' or 'artigo-inbound-b2b').",
-      pattern: "^[a-z0-9][a-z0-9-]*$"
-    }
-  },
-  required: ["ws_slug", "proj_slug", "slug"],
-  additionalProperties: false
-};
-async function runGetBacklinks(input, cwd = process.cwd(), target2 = {}) {
-  if (!input || typeof input.slug !== "string") {
-    return {
-      ok: false,
-      error: "bad_input",
-      hint: "Field 'slug' is required (string)."
-    };
-  }
-  const slug = input.slug.trim();
-  if (!SLUG_REGEX.test(slug)) {
-    return {
-      ok: false,
-      error: "bad_input",
-      hint: `Invalid slug '${input.slug}'. Lowercase, alphanumerics and hyphens only.`
-    };
-  }
-  const scope = await resolveProjectScope(input, cwd, target2.hubFile, target2.materializeTool);
-  if (!scope.ok) return scope;
-  try {
-    const path = `/api/v1/ws/${scope.ws_id}/projects/${scope.proj_id}/content/${encodeURIComponent(slug)}/backlinks`;
-    const body = target2.backendUrl ? await authenticatedJsonAt(target2.backendUrl, path, {
-      method: "GET"
-    }) : await authenticatedJson(path, { method: "GET" });
-    return { ok: true, backlinks: body.backlinks };
-  } catch (err2) {
-    return mapError(err2);
-  }
-}
-function mapError(err2) {
-  if (err2 instanceof NotAuthenticatedError) {
-    return {
-      ok: false,
-      error: err2.code,
-      hint: "Use the `auth_login_start` MCP tool (then `auth_login_poll`) first."
-    };
-  }
-  if (err2 instanceof SessionExpiredError) {
-    return { ok: false, error: err2.code, hint: "Session expired." };
-  }
-  if (err2 instanceof RateLimitedError) {
-    return {
-      ok: false,
-      error: err2.code,
-      hint: `Retry after ${err2.retryAfterSec}s.`,
-      retry_after_sec: err2.retryAfterSec
-    };
-  }
-  if (err2 instanceof NetworkError) {
-    return { ok: false, error: err2.code, hint: err2.detail };
-  }
-  if (err2 instanceof BackendError) {
-    return {
-      ok: false,
-      error: err2.code,
-      hint: `HTTP ${err2.status}: ${err2.detail.slice(0, 200)}`
-    };
-  }
-  return {
-    ok: false,
-    error: "unknown_error",
-    hint: err2 instanceof Error ? err2.message : String(err2)
-  };
-}
-
-// src/tools/get-content.ts
-var SLUG_REGEX2 = /^[a-z0-9][a-z0-9-]*$/u;
-var GET_CONTENT_INPUT_SCHEMA = {
-  type: "object",
-  properties: {
-    ...PROJECT_SCOPE_SCHEMA_FRAGMENT,
-    slug: {
-      type: "string",
-      description: "Slug of the entity to fetch.",
-      pattern: "^[a-z0-9][a-z0-9-]*$"
-    }
-  },
-  required: ["ws_slug", "proj_slug", "slug"],
-  additionalProperties: false
-};
-async function runGetContent(input, cwd = process.cwd(), target2 = {}) {
-  if (!input || typeof input.slug !== "string") {
-    return {
-      ok: false,
-      error: "bad_input",
-      hint: "Field 'slug' is required (string)."
-    };
-  }
-  const slug = input.slug.trim();
-  if (!SLUG_REGEX2.test(slug)) {
-    return {
-      ok: false,
-      error: "bad_input",
-      hint: `Invalid slug '${input.slug}'. Lowercase, alphanumerics and hyphens only.`
-    };
-  }
-  const scope = await resolveProjectScope(input, cwd, target2.hubFile, target2.materializeTool);
-  if (!scope.ok) return scope;
-  try {
-    const path = `/api/v1/ws/${scope.ws_id}/projects/${scope.proj_id}/content/${encodeURIComponent(slug)}`;
-    const body = target2.backendUrl ? await authenticatedJsonAt(target2.backendUrl, path, {
-      method: "GET"
-    }) : await authenticatedJson(path, { method: "GET" });
-    return { ok: true, item: body.item };
-  } catch (err2) {
-    return mapError2(err2);
-  }
-}
-function mapError2(err2) {
-  if (err2 instanceof NotAuthenticatedError) {
-    return {
-      ok: false,
-      error: err2.code,
-      hint: "Use the `auth_login_start` MCP tool (then `auth_login_poll`) first."
-    };
-  }
-  if (err2 instanceof SessionExpiredError) {
-    return { ok: false, error: err2.code, hint: "Session expired." };
-  }
-  if (err2 instanceof RateLimitedError) {
-    return {
-      ok: false,
-      error: err2.code,
-      hint: `Retry after ${err2.retryAfterSec}s.`,
-      retry_after_sec: err2.retryAfterSec
-    };
-  }
-  if (err2 instanceof SkillNotFoundError) {
-    return {
-      ok: false,
-      error: "not_found",
-      hint: err2.hint ?? "Slug not found in this project."
-    };
-  }
-  if (err2 instanceof NetworkError) {
-    return { ok: false, error: err2.code, hint: err2.detail };
-  }
-  if (err2 instanceof BackendError) {
-    return {
-      ok: false,
-      error: err2.code,
-      hint: `HTTP ${err2.status}: ${err2.detail.slice(0, 200)}`
-    };
-  }
-  return {
-    ok: false,
-    error: "unknown_error",
-    hint: err2 instanceof Error ? err2.message : String(err2)
-  };
-}
-
 // src/lib/cache.ts
 var TtlCache = class {
   constructor(defaultTtlMs, now = Date.now) {
@@ -98458,10 +98071,10 @@ async function runGetSkillContext(input) {
     cache.set(key, data);
     return { ok: true, data };
   } catch (err2) {
-    return mapError3(err2, skill);
+    return mapError(err2, skill);
   }
 }
-function mapError3(err2, skill) {
+function mapError(err2, skill) {
   if (err2 instanceof NotAuthenticatedError) {
     return {
       ok: false,
@@ -98509,10 +98122,182 @@ function mapError3(err2, skill) {
   return { ok: false, error: "unknown_error", hint: detail };
 }
 
-// src/lib/project-commit.ts
-import { randomUUID as randomUUID3 } from "crypto";
-import { access as access2, mkdir as mkdir4, readFile as readFile4, rename as rename4, rm as rm2, writeFile as writeFile4 } from "fs/promises";
-import { dirname as dirname4, join as join4 } from "path";
+// src/tools/aura-get-skill-context.ts
+var AURA_GET_SKILL_CONTEXT_INPUT_SCHEMA = {
+  ...GET_SKILL_CONTEXT_INPUT_SCHEMA,
+  properties: {
+    ...GET_SKILL_CONTEXT_INPUT_SCHEMA.properties,
+    skill: {
+      ...GET_SKILL_CONTEXT_INPUT_SCHEMA.properties.skill,
+      description: "AURA skill slug: briefing-aura, monitor-aura, banco-de-provas-aura, or cofre-de-provas-aura."
+    }
+  }
+};
+var runAuraGetSkillContext = runGetSkillContext;
+
+// src/tools/proxy-serper.ts
+var PROXY_SERPER_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    q: { type: "string", description: "Search query." },
+    gl: { type: "string", description: "Country code (default: 'br')." },
+    hl: { type: "string", description: "Language code (default: 'pt-br')." },
+    num: {
+      type: "integer",
+      description: "Number of results (1-100, default 10).",
+      minimum: 1,
+      maximum: 100
+    }
+  },
+  required: ["q"],
+  additionalProperties: true
+};
+async function runProxySerper(input) {
+  if (typeof input.q !== "string" || input.q.trim().length === 0) {
+    return { ok: false, error: "bad_input", hint: "Field 'q' is required." };
+  }
+  try {
+    const data = await authenticatedJson("/api/v1/apis/serper", {
+      method: "POST",
+      body: JSON.stringify(input)
+    });
+    return { ok: true, data };
+  } catch (err2) {
+    return mapProxyError(err2);
+  }
+}
+function mapProxyError(err2) {
+  if (err2 instanceof NotAuthenticatedError) {
+    return { ok: false, error: err2.code, hint: "Use the `auth_login_start` MCP tool (then `auth_login_poll`) first." };
+  }
+  if (err2 instanceof SessionExpiredError) {
+    return { ok: false, error: err2.code, hint: "Use the `auth_login_start` MCP tool (then `auth_login_poll`) to renew." };
+  }
+  if (err2 instanceof RateLimitedError) {
+    return {
+      ok: false,
+      error: err2.code,
+      hint: `Rate limit (${err2.scope}). Retry after ${err2.retryAfterSec}s.`,
+      retry_after_sec: err2.retryAfterSec
+    };
+  }
+  if (err2 instanceof NetworkError) {
+    return { ok: false, error: err2.code, hint: err2.detail };
+  }
+  if (err2 instanceof BackendError) {
+    return {
+      ok: false,
+      error: err2.code,
+      hint: `HTTP ${err2.status}: ${err2.detail.slice(0, 200)}`
+    };
+  }
+  const detail = err2 instanceof Error ? err2.message : String(err2);
+  return { ok: false, error: "unknown_error", hint: detail };
+}
+
+// src/tools/proxy-firecrawl.ts
+var PROXY_FIRECRAWL_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    url: { type: "string", description: "Target URL to scrape or crawl." },
+    mode: {
+      type: "string",
+      description: "'scrape' for one page, 'crawl' for multiple.",
+      enum: ["scrape", "crawl"]
+    }
+  },
+  required: ["url", "mode"],
+  additionalProperties: true
+};
+async function runProxyFirecrawl(input) {
+  if (typeof input.url !== "string" || input.url.length === 0) {
+    return { ok: false, error: "bad_input", hint: "Field 'url' is required." };
+  }
+  if (input.mode !== "scrape" && input.mode !== "crawl") {
+    return {
+      ok: false,
+      error: "bad_input",
+      hint: "Field 'mode' must be 'scrape' or 'crawl'."
+    };
+  }
+  try {
+    const data = await authenticatedJson("/api/v1/apis/firecrawl", {
+      method: "POST",
+      body: JSON.stringify(input)
+    });
+    return { ok: true, data };
+  } catch (err2) {
+    return mapProxyError(err2);
+  }
+}
+
+// src/tools/aura-proxy-scrapingbee.ts
+var AURA_PROXY_SCRAPINGBEE_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    q: { type: "string", minLength: 1, description: "Keyword for Google BR AI Overview collection." },
+    gl: { type: "string", enum: ["br"], description: "Google country; AURA v1 only supports br." },
+    hl: { type: "string", enum: ["pt-br"], description: "Google language; AURA v1 only supports pt-br." }
+  },
+  required: ["q"],
+  additionalProperties: false
+};
+async function runAuraProxyScrapingBee(input) {
+  if (!input || typeof input.q !== "string" || input.q.trim().length === 0) {
+    return { ok: false, error: "bad_input", hint: "Field 'q' is required." };
+  }
+  if (input.gl !== void 0 && input.gl !== "br") {
+    return { ok: false, error: "bad_input", hint: "AURA ScrapingBee only supports gl='br'." };
+  }
+  if (input.hl !== void 0 && input.hl !== "pt-br") {
+    return { ok: false, error: "bad_input", hint: "AURA ScrapingBee only supports hl='pt-br'." };
+  }
+  try {
+    const data = await authenticatedJson("/api/v1/apis/scrapingbee", {
+      method: "POST",
+      body: JSON.stringify({ q: input.q.trim(), gl: "br", hl: "pt-br" })
+    });
+    return { ok: true, data };
+  } catch (error48) {
+    return mapProxyError(error48);
+  }
+}
+
+// src/tools/proxy-semrush.ts
+var PROXY_SEMRUSH_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    type: {
+      type: "string",
+      description: "Semrush report type (e.g. 'phrase_all', 'phrase_related')."
+    },
+    phrase: { type: "string", description: "Target phrase / keyword." },
+    database: {
+      type: "string",
+      description: "Semrush database code (e.g. 'br', 'us'). Default: 'br'."
+    }
+  },
+  required: ["type"],
+  additionalProperties: true
+};
+async function runProxySemrush(input) {
+  if (typeof input.type !== "string" || input.type.length === 0) {
+    return { ok: false, error: "bad_input", hint: "Field 'type' is required." };
+  }
+  try {
+    const data = await authenticatedJson("/api/v1/apis/semrush", {
+      method: "POST",
+      body: JSON.stringify(input)
+    });
+    return { ok: true, data };
+  } catch (err2) {
+    return mapProxyError(err2);
+  }
+}
+
+// src/tools/project-save-batch.ts
+import { mkdir as mkdir5, writeFile as writeFile5 } from "fs/promises";
+import { dirname as dirname5, join as join5 } from "path";
 
 // ../../local-sync/dist/index.js
 import { createHash, randomUUID as randomUUID2 } from "crypto";
@@ -99072,6 +98857,11 @@ function isProcessAlive(pid) {
     return false;
   }
 }
+
+// src/lib/project-commit.ts
+import { randomUUID as randomUUID3 } from "crypto";
+import { access as access2, mkdir as mkdir4, readFile as readFile4, rename as rename4, rm as rm2, writeFile as writeFile4 } from "fs/promises";
+import { dirname as dirname4, join as join4 } from "path";
 
 // src/lib/project-save-helpers.ts
 import { createHash as createHash2 } from "crypto";
@@ -99798,83 +99588,71 @@ async function commitProjectFiles(input, context) {
   return result;
 }
 
-// src/lib/project-save.ts
-async function runProjectSave(input, context) {
-  if (!input || typeof input.path !== "string" || typeof input.content !== "string") {
+// src/lib/project-scope.ts
+async function resolveProjectScope(input, cwd = process.cwd(), hubFile = HUB_FILE, materializeTool2 = "materialize_project") {
+  if (!input || typeof input !== "object") {
     return {
       ok: false,
       error: "bad_input",
-      hint: "Fields 'path' (string) and 'content' (string) are required."
+      hint: "Input deve ser um objeto com campos 'ws_slug' e 'proj_slug'."
     };
   }
-  const result = await commitProjectFiles(
-    {
-      files: [{ path: input.path, bytes: Buffer.from(input.content, "utf8") }],
-      message: input.message,
-      syncClientId: "mcp-project-save"
-    },
-    context
-  );
-  if (!result.ok) {
-    if (result.error === "duplicate_path") {
-      return { ok: false, error: "bad_input", hint: result.hint };
-    }
+  const ws = input.ws_slug;
+  const proj = input.proj_slug;
+  if (typeof ws !== "string" || ws.length === 0) {
     return {
       ok: false,
-      error: result.error,
-      hint: result.hint,
-      retry_after_sec: result.retry_after_sec,
-      server_head: result.server_head
+      error: "bad_input",
+      hint: "Campo 'ws_slug' (string) \xE9 obrigat\xF3rio."
+    };
+  }
+  if (typeof proj !== "string" || proj.length === 0) {
+    return {
+      ok: false,
+      error: "bad_input",
+      hint: "Campo 'proj_slug' (string) \xE9 obrigat\xF3rio."
+    };
+  }
+  const hubRoot = await findHubRoot(cwd, hubFile);
+  if (!hubRoot) {
+    return {
+      ok: false,
+      error: "not_in_hub",
+      hint: `N\xE3o encontrei ${hubFile}. Certifique-se de abrir o Claude Code dentro de um hub (pasta materializada com a ferramenta \`${materializeTool2}\`).`
+    };
+  }
+  const resolved = await resolveProjectFromHub(hubRoot, ws, proj, hubFile);
+  if (!resolved) {
+    return {
+      ok: false,
+      error: "project_not_in_hub",
+      hint: `Project '${ws}/${proj}' n\xE3o est\xE1 neste hub. Use a ferramenta \`${materializeTool2}\` primeiro.`
     };
   }
   return {
     ok: true,
-    url: result.url,
-    sha256: result.files[0].sha256,
-    commit_id: result.commit_id
+    ws_slug: ws,
+    proj_slug: proj,
+    ws_id: resolved.ws_id,
+    proj_id: resolved.proj_id,
+    project_root: resolved.absolute_path,
+    hub_root: hubRoot
   };
 }
-
-// src/tools/project-save-and-url.ts
-var PROJECT_SAVE_AND_URL_INPUT_SCHEMA = {
-  type: "object",
-  properties: {
-    ...PROJECT_SCOPE_SCHEMA_FRAGMENT,
-    path: {
-      type: "string",
-      description: "Project-relative path (e.g. 'conteudo/briefing-x.md'). Must use forward slashes, no leading `/`, no `..` segments."
-    },
-    content: {
-      type: "string",
-      description: "File content as UTF-8 text. Binary payloads are not supported in v1."
-    },
-    message: {
-      type: "string",
-      description: "Optional commit message (max 2000 chars)."
-    }
+var PROJECT_SCOPE_SCHEMA_FRAGMENT = {
+  ws_slug: {
+    type: "string",
+    description: "Workspace slug do project-ativo (ex: 'acme'). O orquestrador passa explicitamente \u2014 nunca infira.",
+    minLength: 1
   },
-  required: ["ws_slug", "proj_slug", "path", "content"],
-  additionalProperties: false
+  proj_slug: {
+    type: "string",
+    description: "Project slug do project-ativo (ex: 'site-institucional'). O orquestrador passa explicitamente \u2014 nunca infira.",
+    minLength: 1
+  }
 };
-async function runProjectSaveAndUrl(input, cwd = process.cwd()) {
-  const scope = await resolveProjectScope(input, cwd);
-  if (!scope.ok) return scope;
-  return runProjectSave(
-    { path: input.path, content: input.content, message: input.message },
-    {
-      wsId: scope.ws_id,
-      projId: scope.proj_id,
-      wsSlug: input.ws_slug,
-      projSlug: input.proj_slug,
-      backendTarget: "legacy",
-      absoluteProjectRoot: scope.project_root
-    }
-  );
-}
 
 // src/tools/project-save-batch.ts
-import { mkdir as mkdir5, writeFile as writeFile5 } from "fs/promises";
-import { dirname as dirname5, join as join5 } from "path";
 var MANIFEST_FILE2 = ".conversion/manifest.json";
 var PROJECT_SAVE_BATCH_INPUT_SCHEMA = {
   type: "object",
@@ -100193,6 +99971,17 @@ async function runProjectSaveBatch(input, cwd = process.cwd(), target2 = {}) {
   }
 }
 
+// src/tools/aura-project-save-batch.ts
+var AURA_PROJECT_SAVE_BATCH_INPUT_SCHEMA = PROJECT_SAVE_BATCH_INPUT_SCHEMA;
+async function runAuraProjectSaveBatch(input, cwd = process.cwd()) {
+  return runProjectSaveBatch(input, cwd, {
+    backendUrl: SEARCHHUB_BACKEND_URL,
+    hubFile: SEARCHHUB_HUB_FILE,
+    materializeTool: "searchhub_materialize_project",
+    backendTarget: "searchhub"
+  });
+}
+
 // src/tools/pre-analyze-page-term.ts
 var PRE_ANALYZE_PAGE_TERM_INPUT_SCHEMA = {
   type: "object",
@@ -100253,7 +100042,7 @@ function normalizedInput(input) {
     url: url2
   };
 }
-function mapError4(error48) {
+function mapError2(error48) {
   if (error48 instanceof NotAuthenticatedError) {
     return { ok: false, error: "not_authenticated" };
   }
@@ -100298,7 +100087,7 @@ async function runPreAnalyzePageTerm(rawInput, cwd = process.cwd()) {
     );
     return { ok: true, ...result };
   } catch (error48) {
-    return mapError4(error48);
+    return mapError2(error48);
   }
 }
 
@@ -100400,7 +100189,7 @@ function normalizedInput2(input) {
   }
   return { ok: false, error: "bad_input" };
 }
-function mapError5(error48) {
+function mapError3(error48) {
   if (error48 instanceof NotAuthenticatedError) {
     return { ok: false, error: "not_authenticated" };
   }
@@ -100442,8 +100231,430 @@ async function runPullQuickWins(rawInput, cwd = process.cwd()) {
     });
     return { ok: true, ...result };
   } catch (error48) {
-    return mapError5(error48);
+    return mapError3(error48);
   }
+}
+
+// src/tools/aura-searchhub-pull-package.ts
+var AURA_SEARCHHUB_PULL_PACKAGE_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    ws_slug: { type: "string", minLength: 1 },
+    proj_slug: { type: "string", minLength: 1 },
+    competence_month: { type: "string", minLength: 4, description: "Competence month (YYYY-MM, MM/YYYY or mon/YY)." }
+  },
+  required: ["ws_slug", "proj_slug", "competence_month"],
+  additionalProperties: false
+};
+async function runAuraSearchHubPullPackage(input, cwd = process.cwd()) {
+  if (!input || typeof input.ws_slug !== "string" || typeof input.proj_slug !== "string" || typeof input.competence_month !== "string") {
+    return { ok: false, error: "bad_input", hint: "ws_slug, proj_slug and competence_month are required." };
+  }
+  return runPullQuickWins(
+    { ws_slug: input.ws_slug, proj_slug: input.proj_slug, mode: "package", competence_month: input.competence_month },
+    cwd
+  );
+}
+
+// src/tools/auth.ts
+import { randomBytes } from "crypto";
+var AUTH_STATUS_INPUT_SCHEMA = {
+  type: "object",
+  properties: {},
+  additionalProperties: false
+};
+var AUTH_LOGIN_START_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    email: { type: "string", minLength: 3 },
+    callback_url: {
+      type: "string",
+      description: "Optional callback URL. Defaults to the Conversion Agent web callback; localhost is only for legacy CLI flows."
+    }
+  },
+  required: ["email"],
+  additionalProperties: false
+};
+var AUTH_LOGIN_POLL_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    email: { type: "string", minLength: 3 },
+    state: { type: "string", minLength: 8 }
+  },
+  required: ["email", "state"],
+  additionalProperties: false
+};
+async function runAuthStatus(_input) {
+  const cred = await getToken();
+  return {
+    ok: true,
+    authenticated: cred !== null,
+    email: cred?.email ?? null,
+    source: cred?.source ?? null,
+    ...cred?.expiresAt ? { expires_at: cred.expiresAt } : {}
+  };
+}
+async function runAuthLoginStart(input) {
+  if (!input || typeof input.email !== "string") {
+    return { ok: false, error: "bad_input", hint: "Field 'email' is required." };
+  }
+  const state = randomBytes(18).toString("base64url");
+  try {
+    const callbackUrl = input.callback_url ?? defaultWebCallbackUrl();
+    const res = await fetch(`${BACKEND_URL}/api/auth/magic-link`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        ...backendProtectionHeaders()
+      },
+      body: JSON.stringify({
+        email: input.email,
+        callback_url: callbackUrl,
+        state
+      })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: "backend_error",
+        hint: body.hint ?? body.error ?? `HTTP ${res.status}`
+      };
+    }
+    return {
+      ok: true,
+      email: input.email.trim().toLowerCase(),
+      state,
+      expires_in: body.expires_in ?? 600
+    };
+  } catch (err2) {
+    return {
+      ok: false,
+      error: "network_error",
+      hint: err2 instanceof Error ? err2.message : String(err2)
+    };
+  }
+}
+function defaultWebCallbackUrl() {
+  const url2 = new URL(`${BACKEND_URL}/auth/callback`);
+  url2.searchParams.set("source", "claude-plugin");
+  return url2.toString();
+}
+async function runAuthLoginPoll(input) {
+  if (!input || typeof input.email !== "string" || typeof input.state !== "string") {
+    return {
+      ok: false,
+      error: "bad_input",
+      hint: "Fields 'email' and 'state' are required."
+    };
+  }
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/auth/poll`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        ...backendProtectionHeaders()
+      },
+      body: JSON.stringify({ email: input.email, state: input.state })
+    });
+    if (res.status === 202) {
+      return { ok: true, pending: true, authenticated: false };
+    }
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.access_token || !body.email) {
+      return {
+        ok: false,
+        error: "backend_error",
+        hint: body.hint ?? body.error ?? `HTTP ${res.status}`
+      };
+    }
+    await savePluginAuth({
+      email: body.email,
+      token: body.access_token,
+      expiresAt: body.expires_at
+    });
+    return {
+      ok: true,
+      pending: false,
+      authenticated: true,
+      email: body.email,
+      expires_at: body.expires_at
+    };
+  } catch (err2) {
+    return {
+      ok: false,
+      error: "network_error",
+      hint: err2 instanceof Error ? err2.message : String(err2)
+    };
+  }
+}
+
+// src/tools/get-active-project.ts
+var GET_ACTIVE_PROJECT_INPUT_SCHEMA = {
+  type: "object",
+  properties: {},
+  additionalProperties: false
+};
+async function runGetActiveProject(_input, cwd = process.cwd(), hubFile = HUB_FILE) {
+  const hubRoot = await findHubRoot(cwd, hubFile);
+  if (!hubRoot) {
+    return { ok: true, active: null, hub_root: null };
+  }
+  const active = await getActiveProject(hubRoot, hubFile);
+  if (!active) {
+    return { ok: true, active: null, hub_root: hubRoot };
+  }
+  return {
+    ok: true,
+    active: {
+      ws_slug: active.ws_slug,
+      proj_slug: active.proj_slug,
+      ws_id: active.ws_id,
+      proj_id: active.proj_id
+    },
+    hub_root: hubRoot
+  };
+}
+
+// src/tools/get-backlinks.ts
+var SLUG_REGEX = /^[a-z0-9][a-z0-9-]*$/u;
+var GET_BACKLINKS_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    ...PROJECT_SCOPE_SCHEMA_FRAGMENT,
+    slug: {
+      type: "string",
+      description: "Slug of the target content item (e.g. 'cluster-seo-local' or 'artigo-inbound-b2b').",
+      pattern: "^[a-z0-9][a-z0-9-]*$"
+    }
+  },
+  required: ["ws_slug", "proj_slug", "slug"],
+  additionalProperties: false
+};
+async function runGetBacklinks(input, cwd = process.cwd(), target2 = {}) {
+  if (!input || typeof input.slug !== "string") {
+    return {
+      ok: false,
+      error: "bad_input",
+      hint: "Field 'slug' is required (string)."
+    };
+  }
+  const slug = input.slug.trim();
+  if (!SLUG_REGEX.test(slug)) {
+    return {
+      ok: false,
+      error: "bad_input",
+      hint: `Invalid slug '${input.slug}'. Lowercase, alphanumerics and hyphens only.`
+    };
+  }
+  const scope = await resolveProjectScope(input, cwd, target2.hubFile, target2.materializeTool);
+  if (!scope.ok) return scope;
+  try {
+    const path = `/api/v1/ws/${scope.ws_id}/projects/${scope.proj_id}/content/${encodeURIComponent(slug)}/backlinks`;
+    const body = target2.backendUrl ? await authenticatedJsonAt(target2.backendUrl, path, {
+      method: "GET"
+    }) : await authenticatedJson(path, { method: "GET" });
+    return { ok: true, backlinks: body.backlinks };
+  } catch (err2) {
+    return mapError4(err2);
+  }
+}
+function mapError4(err2) {
+  if (err2 instanceof NotAuthenticatedError) {
+    return {
+      ok: false,
+      error: err2.code,
+      hint: "Use the `auth_login_start` MCP tool (then `auth_login_poll`) first."
+    };
+  }
+  if (err2 instanceof SessionExpiredError) {
+    return { ok: false, error: err2.code, hint: "Session expired." };
+  }
+  if (err2 instanceof RateLimitedError) {
+    return {
+      ok: false,
+      error: err2.code,
+      hint: `Retry after ${err2.retryAfterSec}s.`,
+      retry_after_sec: err2.retryAfterSec
+    };
+  }
+  if (err2 instanceof NetworkError) {
+    return { ok: false, error: err2.code, hint: err2.detail };
+  }
+  if (err2 instanceof BackendError) {
+    return {
+      ok: false,
+      error: err2.code,
+      hint: `HTTP ${err2.status}: ${err2.detail.slice(0, 200)}`
+    };
+  }
+  return {
+    ok: false,
+    error: "unknown_error",
+    hint: err2 instanceof Error ? err2.message : String(err2)
+  };
+}
+
+// src/tools/get-content.ts
+var SLUG_REGEX2 = /^[a-z0-9][a-z0-9-]*$/u;
+var GET_CONTENT_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    ...PROJECT_SCOPE_SCHEMA_FRAGMENT,
+    slug: {
+      type: "string",
+      description: "Slug of the entity to fetch.",
+      pattern: "^[a-z0-9][a-z0-9-]*$"
+    }
+  },
+  required: ["ws_slug", "proj_slug", "slug"],
+  additionalProperties: false
+};
+async function runGetContent(input, cwd = process.cwd(), target2 = {}) {
+  if (!input || typeof input.slug !== "string") {
+    return {
+      ok: false,
+      error: "bad_input",
+      hint: "Field 'slug' is required (string)."
+    };
+  }
+  const slug = input.slug.trim();
+  if (!SLUG_REGEX2.test(slug)) {
+    return {
+      ok: false,
+      error: "bad_input",
+      hint: `Invalid slug '${input.slug}'. Lowercase, alphanumerics and hyphens only.`
+    };
+  }
+  const scope = await resolveProjectScope(input, cwd, target2.hubFile, target2.materializeTool);
+  if (!scope.ok) return scope;
+  try {
+    const path = `/api/v1/ws/${scope.ws_id}/projects/${scope.proj_id}/content/${encodeURIComponent(slug)}`;
+    const body = target2.backendUrl ? await authenticatedJsonAt(target2.backendUrl, path, {
+      method: "GET"
+    }) : await authenticatedJson(path, { method: "GET" });
+    return { ok: true, item: body.item };
+  } catch (err2) {
+    return mapError5(err2);
+  }
+}
+function mapError5(err2) {
+  if (err2 instanceof NotAuthenticatedError) {
+    return {
+      ok: false,
+      error: err2.code,
+      hint: "Use the `auth_login_start` MCP tool (then `auth_login_poll`) first."
+    };
+  }
+  if (err2 instanceof SessionExpiredError) {
+    return { ok: false, error: err2.code, hint: "Session expired." };
+  }
+  if (err2 instanceof RateLimitedError) {
+    return {
+      ok: false,
+      error: err2.code,
+      hint: `Retry after ${err2.retryAfterSec}s.`,
+      retry_after_sec: err2.retryAfterSec
+    };
+  }
+  if (err2 instanceof SkillNotFoundError) {
+    return {
+      ok: false,
+      error: "not_found",
+      hint: err2.hint ?? "Slug not found in this project."
+    };
+  }
+  if (err2 instanceof NetworkError) {
+    return { ok: false, error: err2.code, hint: err2.detail };
+  }
+  if (err2 instanceof BackendError) {
+    return {
+      ok: false,
+      error: err2.code,
+      hint: `HTTP ${err2.status}: ${err2.detail.slice(0, 200)}`
+    };
+  }
+  return {
+    ok: false,
+    error: "unknown_error",
+    hint: err2 instanceof Error ? err2.message : String(err2)
+  };
+}
+
+// src/lib/project-save.ts
+async function runProjectSave(input, context) {
+  if (!input || typeof input.path !== "string" || typeof input.content !== "string") {
+    return {
+      ok: false,
+      error: "bad_input",
+      hint: "Fields 'path' (string) and 'content' (string) are required."
+    };
+  }
+  const result = await commitProjectFiles(
+    {
+      files: [{ path: input.path, bytes: Buffer.from(input.content, "utf8") }],
+      message: input.message,
+      syncClientId: "mcp-project-save"
+    },
+    context
+  );
+  if (!result.ok) {
+    if (result.error === "duplicate_path") {
+      return { ok: false, error: "bad_input", hint: result.hint };
+    }
+    return {
+      ok: false,
+      error: result.error,
+      hint: result.hint,
+      retry_after_sec: result.retry_after_sec,
+      server_head: result.server_head
+    };
+  }
+  return {
+    ok: true,
+    url: result.url,
+    sha256: result.files[0].sha256,
+    commit_id: result.commit_id
+  };
+}
+
+// src/tools/project-save-and-url.ts
+var PROJECT_SAVE_AND_URL_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    ...PROJECT_SCOPE_SCHEMA_FRAGMENT,
+    path: {
+      type: "string",
+      description: "Project-relative path (e.g. 'conteudo/briefing-x.md'). Must use forward slashes, no leading `/`, no `..` segments."
+    },
+    content: {
+      type: "string",
+      description: "File content as UTF-8 text. Binary payloads are not supported in v1."
+    },
+    message: {
+      type: "string",
+      description: "Optional commit message (max 2000 chars)."
+    }
+  },
+  required: ["ws_slug", "proj_slug", "path", "content"],
+  additionalProperties: false
+};
+async function runProjectSaveAndUrl(input, cwd = process.cwd()) {
+  const scope = await resolveProjectScope(input, cwd);
+  if (!scope.ok) return scope;
+  return runProjectSave(
+    { path: input.path, content: input.content, message: input.message },
+    {
+      wsId: scope.ws_id,
+      projId: scope.proj_id,
+      wsSlug: input.ws_slug,
+      projSlug: input.proj_slug,
+      backendTarget: "legacy",
+      absoluteProjectRoot: scope.project_root
+    }
+  );
 }
 
 // src/on-page/contracts.ts
@@ -103324,6 +103535,23 @@ var BriefingAcaoSchema = external_exports3.enum([
   "refresh",
   "nao_criar"
 ]);
+var BriefingFluxoSchema = external_exports3.literal("aura");
+var BriefingTipoOtimizacaoSchema = external_exports3.enum([
+  "criacao",
+  "otimizacao",
+  "reotimizacao",
+  "conjunto_urls"
+]);
+var BriefingTipoConteudoSchema = external_exports3.enum([
+  "blog",
+  "artigo",
+  "pagina-comercial",
+  "pagina-servico",
+  "landing-page",
+  "categoria",
+  "produto",
+  "conjunto-urls"
+]);
 var ArtigoExistenteSchema = external_exports3.object({
   posicao: external_exports3.number().int().positive(),
   url: external_exports3.string().url(),
@@ -103344,6 +103572,7 @@ var SkyscraperPlanSchema = external_exports3.object({
 }).strict();
 var BriefingReferencesSchema = external_exports3.object({
   serp: SlugSchema.optional(),
+  analise: external_exports3.string().min(1).max(512).optional(),
   fontes: external_exports3.array(SlugSchema).default([]),
   conteudo: SlugSchema.optional(),
   cluster: SlugSchema.optional()
@@ -103363,11 +103592,70 @@ var BriefingFrontmatterSchema = external_exports3.object({
   keyword: external_exports3.string().min(1).max(200),
   topico: external_exports3.string().min(1).max(500).optional(),
   acao: BriefingAcaoSchema,
+  // AURA-only fields. They remain optional so existing Content Creator
+  // frontmatter continues to validate unchanged.
+  fluxo: BriefingFluxoSchema.optional(),
+  tipo_otimizacao: BriefingTipoOtimizacaoSchema.optional(),
+  tipo_conteudo: BriefingTipoConteudoSchema.optional(),
+  objetivo: external_exports3.string().min(1).max(1e3).optional(),
   cliente: ClienteAnalysisSchema.optional(),
   skyscraper: SkyscraperPlanSchema.optional(),
   references: BriefingReferencesSchema.optional(),
   factcheck: BriefingFactcheckSchema.optional(),
   tags: TagsSchema.optional()
+}).strict();
+
+// ../../shared/dist/collections/briefing-aura-analysis.js
+var BRIEFING_AURA_ANALYSIS_TYPE = "briefing_aura_analysis";
+var BRIEFING_AURA_ANALYSIS_CONVENTIONAL_PATH = "pesquisas/aura/analise/";
+var AuraAnalysisStatusSchema = external_exports3.enum([
+  "em_coleta",
+  "concluida",
+  "parcial",
+  "bloqueada"
+]);
+var AuraEvidenceSchema = external_exports3.object({
+  tipo: external_exports3.string().min(1).max(80),
+  referencia: external_exports3.string().min(1).max(512),
+  url: external_exports3.string().url().optional(),
+  coletado_em: IsoDateTimeSchema.optional()
+}).strict();
+var AuraAioSchema = external_exports3.object({
+  status: external_exports3.enum(["disponivel", "indisponivel", "erro"]),
+  motivo: external_exports3.string().min(1).max(500).optional(),
+  conteudo: external_exports3.string().min(1).optional(),
+  referencia: external_exports3.string().min(1).max(512).optional()
+}).strict();
+var AuraCompetitorSchema = external_exports3.object({
+  url: external_exports3.string().url(),
+  titulo: external_exports3.string().min(1).max(500).optional(),
+  posicao: external_exports3.number().int().positive().optional(),
+  tipo_url: external_exports3.string().min(1).max(80).optional(),
+  headings: external_exports3.array(external_exports3.string().min(1)).default([])
+}).strict();
+var BriefingAuraAnalysisSchema = external_exports3.object({
+  type: external_exports3.literal(BRIEFING_AURA_ANALYSIS_TYPE),
+  slug: SlugSchema,
+  keyword: external_exports3.string().min(1).max(200),
+  created_at: IsoDateTimeSchema,
+  status: AuraAnalysisStatusSchema,
+  tipo_otimizacao: BriefingTipoOtimizacaoSchema,
+  tipo_conteudo: BriefingTipoConteudoSchema,
+  target_url: external_exports3.string().url().optional(),
+  fontes: external_exports3.array(AuraEvidenceSchema).default([]),
+  aio: AuraAioSchema.optional(),
+  concorrentes: external_exports3.array(AuraCompetitorSchema).default([]),
+  query_fanout: external_exports3.array(external_exports3.string().min(1)).default([]),
+  pagina_atual: external_exports3.object({
+    url: external_exports3.string().url(),
+    titulo: external_exports3.string().min(1).optional(),
+    headings: external_exports3.array(external_exports3.string().min(1)).default([])
+  }).strict().optional(),
+  semrush: external_exports3.object({
+    referencia: external_exports3.string().min(1).max(512),
+    status: external_exports3.enum(["disponivel", "indisponivel", "erro"])
+  }).strict().optional(),
+  pendencias: external_exports3.array(external_exports3.string().min(1)).default([])
 }).strict();
 
 // ../../shared/dist/collections/fonte-entidade.js
@@ -104101,6 +104389,10 @@ var COLLECTION_REGISTRY = {
   [BRIEFING_TYPE]: {
     schema: BriefingFrontmatterSchema,
     conventional_path: BRIEFING_CONVENTIONAL_PATH
+  },
+  [BRIEFING_AURA_ANALYSIS_TYPE]: {
+    schema: BriefingAuraAnalysisSchema,
+    conventional_path: BRIEFING_AURA_ANALYSIS_CONVENTIONAL_PATH
   },
   [SERP_SNAPSHOT_TYPE]: {
     schema: SerpSnapshotFrontmatterSchema,
@@ -125026,134 +125318,6 @@ async function runPackageOnPageOptimization(input, cwd = process.cwd(), target2 
   return result;
 }
 
-// src/tools/proxy-serper.ts
-var PROXY_SERPER_INPUT_SCHEMA = {
-  type: "object",
-  properties: {
-    q: { type: "string", description: "Search query." },
-    gl: { type: "string", description: "Country code (default: 'br')." },
-    hl: { type: "string", description: "Language code (default: 'pt-br')." },
-    num: {
-      type: "integer",
-      description: "Number of results (1-100, default 10).",
-      minimum: 1,
-      maximum: 100
-    }
-  },
-  required: ["q"],
-  additionalProperties: true
-};
-async function runProxySerper(input) {
-  if (typeof input.q !== "string" || input.q.trim().length === 0) {
-    return { ok: false, error: "bad_input", hint: "Field 'q' is required." };
-  }
-  try {
-    const data = await authenticatedJson("/api/v1/apis/serper", {
-      method: "POST",
-      body: JSON.stringify(input)
-    });
-    return { ok: true, data };
-  } catch (err2) {
-    return mapProxyError(err2);
-  }
-}
-function mapProxyError(err2) {
-  if (err2 instanceof NotAuthenticatedError) {
-    return { ok: false, error: err2.code, hint: "Use the `auth_login_start` MCP tool (then `auth_login_poll`) first." };
-  }
-  if (err2 instanceof SessionExpiredError) {
-    return { ok: false, error: err2.code, hint: "Use the `auth_login_start` MCP tool (then `auth_login_poll`) to renew." };
-  }
-  if (err2 instanceof RateLimitedError) {
-    return {
-      ok: false,
-      error: err2.code,
-      hint: `Rate limit (${err2.scope}). Retry after ${err2.retryAfterSec}s.`,
-      retry_after_sec: err2.retryAfterSec
-    };
-  }
-  if (err2 instanceof NetworkError) {
-    return { ok: false, error: err2.code, hint: err2.detail };
-  }
-  if (err2 instanceof BackendError) {
-    return {
-      ok: false,
-      error: err2.code,
-      hint: `HTTP ${err2.status}: ${err2.detail.slice(0, 200)}`
-    };
-  }
-  const detail = err2 instanceof Error ? err2.message : String(err2);
-  return { ok: false, error: "unknown_error", hint: detail };
-}
-
-// src/tools/proxy-firecrawl.ts
-var PROXY_FIRECRAWL_INPUT_SCHEMA = {
-  type: "object",
-  properties: {
-    url: { type: "string", description: "Target URL to scrape or crawl." },
-    mode: {
-      type: "string",
-      description: "'scrape' for one page, 'crawl' for multiple.",
-      enum: ["scrape", "crawl"]
-    }
-  },
-  required: ["url", "mode"],
-  additionalProperties: true
-};
-async function runProxyFirecrawl(input) {
-  if (typeof input.url !== "string" || input.url.length === 0) {
-    return { ok: false, error: "bad_input", hint: "Field 'url' is required." };
-  }
-  if (input.mode !== "scrape" && input.mode !== "crawl") {
-    return {
-      ok: false,
-      error: "bad_input",
-      hint: "Field 'mode' must be 'scrape' or 'crawl'."
-    };
-  }
-  try {
-    const data = await authenticatedJson("/api/v1/apis/firecrawl", {
-      method: "POST",
-      body: JSON.stringify(input)
-    });
-    return { ok: true, data };
-  } catch (err2) {
-    return mapProxyError(err2);
-  }
-}
-
-// src/tools/proxy-semrush.ts
-var PROXY_SEMRUSH_INPUT_SCHEMA = {
-  type: "object",
-  properties: {
-    type: {
-      type: "string",
-      description: "Semrush report type (e.g. 'phrase_all', 'phrase_related')."
-    },
-    phrase: { type: "string", description: "Target phrase / keyword." },
-    database: {
-      type: "string",
-      description: "Semrush database code (e.g. 'br', 'us'). Default: 'br'."
-    }
-  },
-  required: ["type"],
-  additionalProperties: true
-};
-async function runProxySemrush(input) {
-  if (typeof input.type !== "string" || input.type.length === 0) {
-    return { ok: false, error: "bad_input", hint: "Field 'type' is required." };
-  }
-  try {
-    const data = await authenticatedJson("/api/v1/apis/semrush", {
-      method: "POST",
-      body: JSON.stringify(input)
-    });
-    return { ok: true, data };
-  } catch (err2) {
-    return mapProxyError(err2);
-  }
-}
-
 // src/lib/brain-vault.ts
 var BRAIN_PROVAS_TYPE2 = "brain.provas";
 var BRAIN_PROVAS_PATH = "brain/provas.md";
@@ -126691,6 +126855,31 @@ function buildServer() {
         inputSchema: PROXY_FIRECRAWL_INPUT_SCHEMA
       },
       {
+        name: "aura_get_skill_context",
+        description: "AURA-only alias for the protected skill context. Call this FIRST in every AURA skill.",
+        inputSchema: AURA_GET_SKILL_CONTEXT_INPUT_SCHEMA
+      },
+      {
+        name: "aura_proxy_serper",
+        description: "AURA-only Serper proxy for Google BR evidence collection.",
+        inputSchema: PROXY_SERPER_INPUT_SCHEMA
+      },
+      {
+        name: "aura_proxy_semrush",
+        description: "AURA-only Semrush proxy for keyword and entity evidence.",
+        inputSchema: PROXY_SEMRUSH_INPUT_SCHEMA
+      },
+      {
+        name: "aura_proxy_firecrawl",
+        description: "AURA-only Firecrawl proxy for authorized page extraction.",
+        inputSchema: PROXY_FIRECRAWL_INPUT_SCHEMA
+      },
+      {
+        name: "aura_proxy_scrapingbee",
+        description: "AURA-only ScrapingBee proxy limited to Google BR AI Overview collection.",
+        inputSchema: AURA_PROXY_SCRAPINGBEE_INPUT_SCHEMA
+      },
+      {
         name: "project_save_and_url",
         description: "Saves a file within the current Conversion project, pushes a commit to the backend, and returns a web URL where the file can be viewed or edited. Use this instead of the Write tool when the skill output needs to be shared with collaborators.",
         inputSchema: PROJECT_SAVE_AND_URL_INPUT_SCHEMA
@@ -126744,6 +126933,21 @@ function buildServer() {
         name: "pull_quickwins",
         description: "Pulls the authorized client's QuickWins as a read-only table. Use specific mode with an exact term or URL, or package mode with a competence month. BigQuery credentials remain backend-only.",
         inputSchema: PULL_QUICKWINS_INPUT_SCHEMA
+      },
+      {
+        name: "aura_searchhub_pull_package",
+        description: "AURA Search Hub read-only package pull by competence month.",
+        inputSchema: AURA_SEARCHHUB_PULL_PACKAGE_INPUT_SCHEMA
+      },
+      {
+        name: "aura_searchhub_pre_analyze",
+        description: "AURA Search Hub read-only pre-analysis of historical work and cannibalization.",
+        inputSchema: PRE_ANALYZE_PAGE_TERM_INPUT_SCHEMA
+      },
+      {
+        name: "aura_project_save_batch",
+        description: "AURA Search Hub atomic save for briefing and analysis dossier files.",
+        inputSchema: AURA_PROJECT_SAVE_BATCH_INPUT_SCHEMA
       },
       {
         name: "package_on_page_optimization",
@@ -126864,6 +127068,21 @@ function buildServer() {
       case "proxy_firecrawl":
         result = await runProxyFirecrawl(safeArgs);
         break;
+      case "aura_get_skill_context":
+        result = await runAuraGetSkillContext(safeArgs);
+        break;
+      case "aura_proxy_serper":
+        result = await runProxySerper(safeArgs);
+        break;
+      case "aura_proxy_semrush":
+        result = await runProxySemrush(safeArgs);
+        break;
+      case "aura_proxy_firecrawl":
+        result = await runProxyFirecrawl(safeArgs);
+        break;
+      case "aura_proxy_scrapingbee":
+        result = await runAuraProxyScrapingBee(safeArgs);
+        break;
       case "project_save_and_url":
         result = await runProjectSaveAndUrl(safeArgs);
         break;
@@ -126921,6 +127140,24 @@ function buildServer() {
         break;
       case "pull_quickwins":
         result = await runPullQuickWins(
+          safeArgs,
+          process.cwd()
+        );
+        break;
+      case "aura_searchhub_pull_package":
+        result = await runAuraSearchHubPullPackage(
+          safeArgs,
+          process.cwd()
+        );
+        break;
+      case "aura_searchhub_pre_analyze":
+        result = await runPreAnalyzePageTerm(
+          safeArgs,
+          process.cwd()
+        );
+        break;
+      case "aura_project_save_batch":
+        result = await runAuraProjectSaveBatch(
           safeArgs,
           process.cwd()
         );
